@@ -7,6 +7,10 @@ export default function ExamPage() {
   const [violations, setViolations] = useState(0);
   const [answers, setAnswers] = useState({});
   const [result, setResult] = useState(null);
+  
+  // New State variables for Student Metadata
+  const [studentName, setStudentName] = useState('');
+  const [section, setSection] = useState('');
 
   // Anti-Cheat: Track Tab Switching & Window Focus
   useEffect(() => {
@@ -35,7 +39,12 @@ export default function ExamPage() {
     }
   };
 
-  const startExam = () => {
+  const startExam = (e) => {
+    e.preventDefault(); // Stop page refresh
+    if (!studentName.trim() || !section.trim()) {
+      alert("Please fill out your Name and Section before starting.");
+      return;
+    }
     setExamStarted(true);
     startCamera();
     // Enforce full screen mode for anti-cheat
@@ -56,7 +65,11 @@ export default function ExamPage() {
     const res = await fetch('/api/grade', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ studentAnswers: answers, violations }),
+      body: JSON.stringify({ 
+        studentAnswers: answers, 
+        violations,
+        studentId: `${studentName} (${section})` // Combines name & section for the backend
+      }),
     });
     const data = await res.json();
     setResult(data);
@@ -74,22 +87,55 @@ export default function ExamPage() {
       </header>
 
       <main className="max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-6">
-        {/* Left Side: Exam Sheet */}
+        {/* Left Side: Exam Sheet / Login */}
         <div className="md:col-span-2 bg-white p-6 rounded-xl shadow-sm border border-gray-100">
           {!examStarted ? (
-            <div className="text-center py-12">
-              <h2 className="text-xl font-semibold mb-4">Ready to start your exam?</h2>
-              <p className="text-gray-500 mb-6 text-sm">Your webcam will turn on, full screen will be locked, and tab changes will be tracked.</p>
-              <button onClick={startExam} className="bg-blue-600 text-white px-6 py-3 rounded-lg font-medium hover:bg-blue-700 transition">
-                Start Exam Now
-              </button>
+            /* 📋 NEW STUDENT INFO INPUT FORM */
+            <div className="max-w-md mx-auto py-6">
+              <h2 className="text-xl font-bold text-gray-800 text-center mb-2">Student Verification</h2>
+              <p className="text-gray-500 text-sm text-center mb-6">Please enter your credentials to clear proctor authorization.</p>
+              
+              <form onSubmit={startExam} className="space-y-4">
+                <div>
+                  <label className="block text-sm font-semibold text-gray-600 mb-1">Full Name</label>
+                  <input 
+                    type="text" 
+                    placeholder="John Doe"
+                    required
+                    value={studentName}
+                    onChange={(e) => setStudentName(e.target.value)}
+                    className="w-full border p-3 rounded-lg bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 outline-none transition"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-semibold text-gray-600 mb-1">Section / Class</label>
+                  <input 
+                    type="text" 
+                    placeholder="BSIT-3A"
+                    required
+                    value={section}
+                    onChange={(e) => setSection(e.target.value)}
+                    className="w-full border p-3 rounded-lg bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 outline-none transition"
+                  />
+                </div>
+
+                <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs text-amber-800 mt-2">
+                  ⚠️ <strong>Proctoring Notice:</strong> Clicking below opens full-screen mode, boots up your live camera verification, and tracks browser window focus.
+                </div>
+
+                <button type="submit" className="w-full bg-blue-600 text-white py-3 rounded-lg font-medium hover:bg-blue-700 transition shadow-sm">
+                  Authorize & Start Exam
+                </button>
+              </form>
             </div>
           ) : result ? (
             /* Results & Auto Checking View */
             <div>
               <h2 className="text-2xl font-bold text-green-600 mb-2">Exam Processed Successfully!</h2>
               <div className="bg-gray-100 p-4 rounded-lg mb-6">
-                <p className="text-lg">Score: <strong>{result.score} / {result.totalQuestions}</strong> ({result.percentage}%)</p>
+                <p className="text-lg">Student: <strong>{studentName}</strong> ({section})</p>
+                <p className="text-lg mt-2">Score: <strong>{result.score} / {result.totalQuestions}</strong> ({result.percentage}%)</p>
                 <p className="mt-1">System Status: <span className="font-bold underline">{result.status}</span></p>
                 <p className="text-xs text-gray-500 mt-2">Recorded Tab Violations: {violations}</p>
               </div>
@@ -100,6 +146,10 @@ export default function ExamPage() {
           ) : (
             /* Active Questionnaire Form */
             <div className="space-y-6">
+              <div className="bg-blue-50 text-blue-800 p-3 rounded-lg text-sm mb-4">
+                Examiner: <strong>{studentName}</strong> | Class Section: <strong>{section}</strong>
+              </div>
+
               <div>
                 <p className="font-medium text-gray-700 mb-2">1. Where are we deploying this web application system?</p>
                 {['GitHub', 'Vercel', 'AWS', 'Heroku'].map((opt) => (
