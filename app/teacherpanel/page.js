@@ -7,7 +7,15 @@ const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ''
 );
 
+// 🔒 SET YOUR SECURE TEACHER MASTER PASSWORD HERE
+const MASTER_TEACHER_PIN = "AdminTeacher2026!"; 
+
 export default function AdminDashboard() {
+  // Authentication States
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [pinInput, setPinInput] = useState('');
+  const [authError, setAuthError] = useState('');
+
   const [questions, setQuestions] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -21,10 +29,22 @@ export default function AdminDashboard() {
   const [opt4, setOpt4] = useState('');
   const [correctAnswer, setCorrectAnswer] = useState('');
 
-  // Fetch existing questions on load
+  // Fetch existing questions ONLY if authenticated
   useEffect(() => {
-    fetchQuestions();
-  }, []);
+    if (isAuthenticated) {
+      fetchQuestions();
+    }
+  }, [isAuthenticated]);
+
+  const handleLogin = (e) => {
+    e.preventDefault();
+    if (pinInput === MASTER_TEACHER_PIN) {
+      setIsAuthenticated(true);
+      setAuthError('');
+    } else {
+      setAuthError('❌ Invalid Admin/Teacher Passcode. Access Denied.');
+    }
+  };
 
   const fetchQuestions = async () => {
     setLoading(true);
@@ -48,7 +68,6 @@ export default function AdminDashboard() {
       correct_answer: correctAnswer
     };
 
-    // Upsert will insert if new, or overwrite/update if the ID already exists!
     const { error } = await supabase.from('questions').upsert([questionData]);
 
     if (error) {
@@ -88,14 +107,58 @@ export default function AdminDashboard() {
     setCorrectAnswer('');
   };
 
+  // 🚪 RENDER SECURITY GATE IF NOT LOGGED IN
+  if (!isAuthenticated) {
+    return (
+      <div className="min-h-screen bg-gray-900 flex items-center justify-center p-4 font-sans">
+        <div className="max-w-md w-full bg-white p-8 rounded-2xl shadow-xl">
+          <div className="text-center mb-6">
+            <span className="text-4xl">🔐</span>
+            <h1 className="text-2xl font-bold text-gray-800 mt-2">Teacher Gatekeeper</h1>
+            <p className="text-gray-500 text-sm mt-1">Authorized personnel verification required.</p>
+          </div>
+
+          <form onSubmit={handleLogin} className="space-y-4">
+            <div>
+              <label className="block text-xs font-bold uppercase text-gray-500 mb-1">Enter Master Panel PIN</label>
+              <input 
+                type="password" 
+                placeholder="••••••••" 
+                value={pinInput}
+                onChange={(e) => setPinInput(e.target.value)}
+                className="w-full border p-3 rounded-lg text-center font-mono text-lg tracking-widest bg-gray-50 outline-none focus:ring-2 focus:ring-red-500 transition"
+                required 
+              />
+            </div>
+
+            {authError && (
+              <p className="text-xs text-red-600 font-semibold bg-red-50 p-2.5 rounded text-center border border-red-200">
+                {authError}
+              </p>
+            )}
+
+            <button type="submit" className="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-3 rounded-lg transition shadow-md">
+              Unlock Exam Creator
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  // 📝 RENDER FORM EDITOR PANEL IF AUTHENTICATED
   return (
     <div className="min-h-screen bg-gray-100 p-6 font-sans">
+      <div className="max-w-6xl mx-auto flex justify-between items-center mb-6">
+        <h1 className="text-2xl font-bold text-gray-800">🛠️ Visual Exam Creator & Editor</h1>
+        <button onClick={() => setIsAuthenticated(false)} className="bg-gray-800 text-white text-xs font-bold px-4 py-2 rounded-lg hover:bg-gray-700 transition">
+          Lock Dashboard 🔒
+        </button>
+      </div>
+
       <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-6">
-        
-        {/* Left Column: Form Editor (2/3 width) */}
+        {/* Form Editor */}
         <div className="lg:col-span-2 bg-white p-6 rounded-xl shadow-sm border">
-          <h2 className="text-xl font-bold text-gray-800 mb-4">🛠️ Visual Exam Creator & Editor</h2>
-          
           <form onSubmit={handleSaveQuestion} className="space-y-4">
             <div className="grid grid-cols-3 gap-4">
               <div>
@@ -113,7 +176,6 @@ export default function AdminDashboard() {
               <textarea value={questionText} onChange={(e) => setQuestionText(e.target.value)} placeholder="Type your exam question here..." rows="2" className="w-full p-2 border rounded" required></textarea>
             </div>
 
-            {/* Google Forms Option Style inputs */}
             <div className="space-y-2">
               <label className="block text-xs font-bold uppercase text-gray-500">Multiple Choice Options</label>
               <div className="flex items-center space-x-2">
@@ -156,7 +218,7 @@ export default function AdminDashboard() {
           </form>
         </div>
 
-        {/* Right Column: Active Question Bank List */}
+        {/* Question Bank Sidebar */}
         <div className="bg-white p-6 rounded-xl shadow-sm border h-fit">
           <h2 className="text-xl font-bold text-gray-800 mb-4">📚 Active Question Bank</h2>
           {loading ? (
@@ -181,7 +243,6 @@ export default function AdminDashboard() {
             </div>
           )}
         </div>
-
       </div>
     </div>
   );
