@@ -1,5 +1,12 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
+import { createClient } from '@supabase/supabase-js';
+
+// Connect using the public client keys we added to Vercel
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL || '', 
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ''
+);
 
 export default function ExamPage() {
   const videoRef = useRef(null);
@@ -7,12 +14,36 @@ export default function ExamPage() {
   const [violations, setViolations] = useState(0);
   const [answers, setAnswers] = useState({});
   const [result, setResult] = useState(null);
+  const [loadingSubmit, setLoadingSubmit] = useState(false);
   
-  // New State variables for Student Metadata
+  // State variables for dynamic questions from database
+  const [questions, setQuestions] = useState([]);
+  const [loadingQuestions, setLoadingQuestions] = useState(true);
   const [studentName, setStudentName] = useState('');
   const [section, setSection] = useState('');
 
-  // Anti-Cheat: Track Tab Switching & Window Focus
+  // Fetch dynamic questions from Supabase bank on load
+  useEffect(() => {
+    const loadExamQuestions = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('questions')
+          .select('*')
+          .order('id', { ascending: true });
+          
+        if (!error && data) {
+          setQuestions(data);
+        }
+      } catch (err) {
+        console.error("Failed to load questions:", err);
+      } finally {
+        setLoadingQuestions(false);
+      }
+    };
+    loadExamQuestions();
+  }, []);
+
+  // Anti-Cheat: Track Tab Switching
   useEffect(() => {
     if (!examStarted || result) return;
 
@@ -27,7 +58,7 @@ export default function ExamPage() {
     return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
   }, [examStarted, result]);
 
-  // Anti-Cheat: Activate Webcam
+  // Anti-Cheat: Webcam Launcher
   const startCamera = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: true });
@@ -40,39 +71,48 @@ export default function ExamPage() {
   };
 
   const startExam = (e) => {
-    e.preventDefault(); // Stop page refresh
+    e.preventDefault();
     if (!studentName.trim() || !section.trim()) {
       alert("Please fill out your Name and Section before starting.");
       return;
     }
+    if (questions.length === 0) {
+      alert("The exam bank is currently empty! Please create questions via the /admin panel first.");
+      return;
+    }
     setExamStarted(true);
     startCamera();
-    // Enforce full screen mode for anti-cheat
     if (document.documentElement.requestFullscreen) {
       document.documentElement.requestFullscreen();
     }
   };
 
-  const handleSelect = (qId, option) => {
-    setAnswers({ ...answers, [qId]: option });
+  const handleSelect = (qId, optionText) => {
+    setAnswers({ ...answers, [qId]: optionText });
   };
 
-  // Submit and Auto-Grade API call
+  // Submit to grading engine
   const handleSubmit = async () => {
-    // Exit full screen upon completion
     if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+    setLoadingSubmit(true);
 
-    const res = await fetch('/api/grade', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ 
-        studentAnswers: answers, 
-        violations,
-        studentId: `${studentName} (${section})` // Combines name & section for the backend
-      }),
-    });
-    const data = await res.json();
-    setResult(data);
+    try {
+      const res = await fetch('/api/grade', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          studentAnswers: answers, 
+          violations,
+          studentId: `${studentName} (${section})`
+        }),
+      });
+      const data = await res.json();
+      setResult(data);
+    } catch (err) {
+      alert("Submission error. Check your server.");
+    } finally {
+      setLoadingSubmit(false);
+    }
   };
 
   return (
@@ -87,97 +127,94 @@ export default function ExamPage() {
       </header>
 
       <main className="max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-6">
-        {/* Left Side: Exam Sheet / Login */}
+        {/* Left Side: Dynamic Exam Core Sheet */}
         <div className="md:col-span-2 bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-          {!examStarted ? (
-            /* 📋 NEW STUDENT INFO INPUT FORM */
+          {loadingQuestions ? (
+            <div className="text-center py-12 text-gray-500">Synchronizing secure database exam parameters...</div>
+          ) : !examStarted ? (
+            /* Student Sign-in Verification */
             <div className="max-w-md mx-auto py-6">
               <h2 className="text-xl font-bold text-gray-800 text-center mb-2">Student Verification</h2>
-              <p className="text-gray-500 text-sm text-center mb-6">Please enter your credentials to clear proctor authorization.</p>
+              <p className="text-gray-500 text-sm text-center mb-6">Enter details to unlock your customized exam room.</p>
               
               <form onSubmit={startExam} className="space-y-4">
                 <div>
                   <label className="block text-sm font-semibold text-gray-600 mb-1">Full Name</label>
-                  <input 
-                    type="text" 
-                    placeholder="John Doe"
-                    required
-                    value={studentName}
-                    onChange={(e) => setStudentName(e.target.value)}
-                    className="w-full border p-3 rounded-lg bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 outline-none transition"
-                  />
+                  <input type="text" placeholder="John Doe" required value={studentName} onChange={(e) => setStudentName(e.target.value)} className="w-full border p-3 rounded-lg bg-gray-50 outline-none focus:bg-white transition" />
                 </div>
-
                 <div>
                   <label className="block text-sm font-semibold text-gray-600 mb-1">Section / Class</label>
-                  <input 
-                    type="text" 
-                    placeholder="BSIT-3A"
-                    required
-                    value={section}
-                    onChange={(e) => setSection(e.target.value)}
-                    className="w-full border p-3 rounded-lg bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 outline-none transition"
-                  />
+                  <input type="text" placeholder="BSIT-3A" required value={section} onChange={(e) => setSection(e.target.value)} className="w-full border p-3 rounded-lg bg-gray-50 outline-none focus:bg-white transition" />
                 </div>
-
-                <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs text-amber-800 mt-2">
-                  ⚠️ <strong>Proctoring Notice:</strong> Clicking below opens full-screen mode, boots up your live camera verification, and tracks browser window focus.
+                <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs text-amber-800">
+                  ⚠️ Available Questions in Database Bank: <strong>{questions.length}</strong>
                 </div>
-
-                <button type="submit" className="w-full bg-blue-600 text-white py-3 rounded-lg font-medium hover:bg-blue-700 transition shadow-sm">
+                <button type="submit" className="w-full bg-blue-600 text-white py-3 rounded-lg font-medium hover:bg-blue-700 transition">
                   Authorize & Start Exam
                 </button>
               </form>
             </div>
           ) : result ? (
-            /* Results & Auto Checking View */
+            /* Score Results Window */
             <div>
               <h2 className="text-2xl font-bold text-green-600 mb-2">Exam Processed Successfully!</h2>
               <div className="bg-gray-100 p-4 rounded-lg mb-6">
                 <p className="text-lg">Student: <strong>{studentName}</strong> ({section})</p>
                 <p className="text-lg mt-2">Score: <strong>{result.score} / {result.totalQuestions}</strong> ({result.percentage}%)</p>
-                <p className="mt-1">System Status: <span className="font-bold underline">{result.status}</span></p>
+                <p className="mt-1">System Status: <span className="font-bold underline text-blue-600">{result.status}</span></p>
                 <p className="text-xs text-gray-500 mt-2">Recorded Tab Violations: {violations}</p>
               </div>
-              <button onClick={() => window.location.reload()} className="text-blue-600 font-medium hover:underline">
-                Retake Exam
-              </button>
+              <button onClick={() => window.location.reload()} className="text-blue-600 font-medium hover:underline">Retake Exam</button>
             </div>
           ) : (
-            /* Active Questionnaire Form */
+            /* Live Questionnaire loops directly through database arrays */
             <div className="space-y-6">
               <div className="bg-blue-50 text-blue-800 p-3 rounded-lg text-sm mb-4">
                 Examiner: <strong>{studentName}</strong> | Class Section: <strong>{section}</strong>
               </div>
 
-              <div>
-                <p className="font-medium text-gray-700 mb-2">1. Where are we deploying this web application system?</p>
-                {['GitHub', 'Vercel', 'AWS', 'Heroku'].map((opt) => (
-                  <label key={opt} className="block bg-gray-50 p-3 rounded-lg mb-2 cursor-pointer hover:bg-gray-100 transition">
-                    <input type="radio" name="q1" checked={answers.q1 === opt} onChange={() => handleSelect('q1', opt)} className="mr-2" />
-                    {opt}
-                  </label>
-                ))}
-              </div>
+              {questions.map((q, idx) => (
+                <div key={q.id} className={idx > 0 ? "border-t pt-6" : ""}>
+                  <p className="font-medium text-gray-800 mb-2">
+                    <span className="font-bold">{idx + 1}.</span> {q.question_text}
+                  </p>
+                  
+                  {/* Google Forms Style Image Handler */}
+                  {q.image_url && (
+                    <div className="my-3 max-w-md border rounded-lg overflow-hidden bg-gray-50">
+                      <img src={q.image_url} alt="Exam attachment graphic" className="w-full h-auto object-contain max-h-64 mx-auto" />
+                    </div>
+                  )}
 
-              <div className="border-t pt-4">
-                <p className="font-medium text-gray-700 mb-2">2. What React framework handles automated backend APIs and frontend flawlessly together?</p>
-                {['Create React App', 'Next.js', 'Gatsby', 'Vite standard'].map((opt) => (
-                  <label key={opt} className="block bg-gray-50 p-3 rounded-lg mb-2 cursor-pointer hover:bg-gray-100 transition">
-                    <input type="radio" name="q2" checked={answers.q2 === opt} onChange={() => handleSelect('q2', opt)} className="mr-2" />
-                    {opt}
-                  </label>
-                ))}
-              </div>
+                  <div className="space-y-2 mt-3">
+                    {q.options?.map((opt) => (
+                      <label key={opt} className="flex items-center bg-gray-50 p-3 rounded-lg cursor-pointer hover:bg-gray-100 transition border">
+                        <input 
+                          type="radio" 
+                          name={q.id} 
+                          checked={answers[q.id] === opt} 
+                          onChange={() => handleSelect(q.id, opt)} 
+                          className="mr-3 h-4 w-4 text-blue-600" 
+                        />
+                        <span className="text-sm text-gray-700">{opt}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              ))}
 
-              <button onClick={handleSubmit} className="w-full mt-4 bg-green-600 text-white py-3 rounded-lg font-bold hover:bg-green-700 transition">
-                Submit Exam
+              <button 
+                onClick={handleSubmit} 
+                disabled={loadingSubmit}
+                className="w-full mt-6 bg-green-600 text-white py-3 rounded-lg font-bold hover:bg-green-700 transition disabled:bg-gray-400"
+              >
+                {loadingSubmit ? "Locking & Grading Responses..." : "Submit Exam"}
               </button>
             </div>
           )}
         </div>
 
-        {/* Right Side: Proctoring Feed Monitor */}
+        {/* Right Side: Camera Proctoring Window Feed */}
         <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 h-fit space-y-4">
           <h3 className="font-bold text-gray-700 text-sm tracking-wide uppercase">Live Proctoring Feed</h3>
           <div className="relative aspect-video w-full bg-gray-900 rounded-lg overflow-hidden border border-gray-800 flex items-center justify-center">
@@ -187,9 +224,7 @@ export default function ExamPage() {
               <p className="text-gray-500 text-xs text-center px-4">Camera feed turns on automatically when the exam begins.</p>
             )}
           </div>
-          <div className="text-xs text-gray-400 leading-relaxed">
-            * System is utilizing HTML5 Visibility & Media Capture rules to detect fraudulent test anomalies.
-          </div>
+          <div className="text-xs text-gray-400 leading-relaxed">* System tracking standard fraud detection models.</div>
         </div>
       </main>
     </div>
